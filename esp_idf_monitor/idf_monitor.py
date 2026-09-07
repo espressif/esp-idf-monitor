@@ -28,7 +28,6 @@ import shlex
 import signal
 import subprocess
 import sys
-import threading
 import time
 from types import FrameType  # noqa: F401
 from typing import Any
@@ -70,7 +69,7 @@ from esp_idf_monitor.base.constants import ESPTOOL_OPEN_PORT_ATTEMPTS_ENVIRON
 from esp_idf_monitor.base.constants import EVENT_QUEUE_TIMEOUT
 from esp_idf_monitor.base.constants import GDB_EXIT_TIMEOUT
 from esp_idf_monitor.base.constants import GDB_UART_CONTINUE_COMMAND
-from esp_idf_monitor.base.constants import LAST_LINE_THREAD_INTERVAL
+from esp_idf_monitor.base.constants import LAST_LINE_FLUSH_DELAY
 from esp_idf_monitor.base.constants import MAKEFLAGS_ENVIRON
 from esp_idf_monitor.base.constants import PANIC_DECODE_DISABLE
 from esp_idf_monitor.base.constants import PANIC_IDLE
@@ -278,7 +277,7 @@ class Monitor:
         self._line_matcher = LineMatcher(print_filter)
 
         # internal state
-        self._invoke_processing_last_line_timer = None  # type: Optional[threading.Timer]
+        self._flush_deadline = None  # type: Optional[float]
         self._gdb_stub_warned = False
 
     def __enter__(self) -> None:
@@ -410,9 +409,6 @@ class Monitor:
                 self.console_reader.stop()
                 self.serial_reader.stop()
                 self.logger.stop_logging()
-                # Cancelling _invoke_processing_last_line_timer is not
-                # important here because receiving empty data doesn't matter.
-                self._invoke_processing_last_line_timer = None
             except Exception:  # noqa
                 pass
             log.print('')  # newline
@@ -427,13 +423,30 @@ class Monitor:
         self.event_queue.put((TAG_SERIAL_FLUSH, b''), False)
 
     def _main_loop(self) -> None:
+        timeout = EVENT_QUEUE_TIMEOUT
+        if self._flush_deadline is not None:
+            remaining = self._flush_deadline - time.monotonic()
+            if remaining <= 0:
+                # Do not enqueue a flush yet: pending serial data must be
+                # drained first, or a stale flush would finalize the line
+                # right after that data and skip the quiet period.
+                timeout = 0
+            else:
+                timeout = min(timeout, remaining)
+
         try:
             item = self.cmd_queue.get_nowait()
         except queue.Empty:
             try:
-                item = self.event_queue.get(timeout=EVENT_QUEUE_TIMEOUT)
+                item = self.event_queue.get(timeout=timeout)
             except queue.Empty:
-                return
+                # Both queues are idle. Finish a held-back line only now, so a
+                # flush never races ahead of serial that arrived while busy.
+                if self._flush_deadline is None or time.monotonic() < self._flush_deadline:
+                    return
+                self._flush_deadline = None
+                self.invoke_processing_last_line()
+                item = self.event_queue.get_nowait()
 
         event_tag, data = item
         if event_tag == TAG_CMD:
@@ -454,21 +467,17 @@ class Monitor:
                 self._line_matcher,
                 self.check_gdb_stub_and_run,
             )
-            if self._invoke_processing_last_line_timer is not None:
-                self._invoke_processing_last_line_timer.cancel()
-            self._invoke_processing_last_line_timer = threading.Timer(
-                LAST_LINE_THREAD_INTERVAL, self.invoke_processing_last_line
-            )
-            self._invoke_processing_last_line_timer.start()
-            # If no further data is received in the next short period
-            # of time then the _invoke_processing_last_line_timer
-            # generates an event which will result in the finishing of
-            # the last line. This is fix for handling lines sent
-            # without EOL.
+            # A line sent without EOL (e.g. a console prompt) is finished once
+            # no more data arrives before this deadline.
+            self._flush_deadline = time.monotonic() + LAST_LINE_FLUSH_DELAY
+        elif event_tag == TAG_SERIAL_FLUSH:
+            # Serial that arrived after this flush was queued resets the deadline;
+            # skip so a stale flush cannot finalize before the quiet period ends.
+            if self._flush_deadline is not None:
+                return
             # finalizing the line when coredump is in progress causes decoding issues
             # the espcoredump loader uses empty line as a sign for end-of-coredump
             # line is finalized only for non coredump data
-        elif event_tag == TAG_SERIAL_FLUSH:
             self.serial_handler.handle_serial_input(
                 data,
                 self.console_parser,

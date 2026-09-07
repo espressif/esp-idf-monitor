@@ -1360,6 +1360,7 @@ class TestTagKeyEncoding:
         monitor = object.__new__(Monitor)
         monitor.cmd_queue = queue.Queue()
         monitor.event_queue = queue.Queue()
+        monitor._flush_deadline = None
         monitor.serial_write = written.append  # type: ignore[method-assign]
 
         data = b'\xe3'.decode('utf-8', 'surrogateescape')
@@ -1693,6 +1694,27 @@ class TestCommandStreamMode(TestBaseClass):
         with open(err) as f_err:
             stderr = f_err.read()
         assert "Expect pattern 'READY$' matched" in stderr
+
+    def test_console_prompt_without_eol_is_printed(self):
+        """A prompt without EOL, as printed by the ESP-IDF console, is finished after a short delay."""
+        out, err = self.run_monitor_command_stream_mode()
+        clientsocket = self.accept()
+        try:
+            assert self.proc.stdin is not None
+            self.proc.stdin.write(b'expect esp32c6>$\n')
+            self.proc.stdin.close()
+            assert self.wait_for_output(err, "Command: 'expect esp32c6>$'")
+            # linenoise sends a terminal status query before the prompt
+            clientsocket.sendall(b'\x1b[5n')
+            clientsocket.sendall(b'esp32c6>')
+            ret = self.wait_exit()
+        finally:
+            clientsocket.close()
+        assert ret == 0
+        with open(err) as f_err:
+            assert "Expect pattern 'esp32c6>$' matched" in f_err.read()
+        with open(out) as f_out:
+            assert 'esp32c6>' in f_out.read()
 
     def test_send_writes_to_the_device(self):
         """'send <text>' writes the text (followed by EOL) to the serial device."""
