@@ -1128,6 +1128,48 @@ class TestLogger:
         logger.pc_address_buffer = b'suffix'
         assert logger.pc_address_buffer == b''
 
+    def test_rom_bootloader_load_addresses_not_decoded(self):
+        """ROM bootloader 'load:'/'entry' lines must not be auto-decoded (see #32)."""
+        from esp_idf_monitor.base.logger import ROM_BOOTLOADER_LOAD_RE
+
+        # Sanity-check the matcher against real ROM bootloader output.
+        assert ROM_BOOTLOADER_LOAD_RE.match('load:0x3fff0018,len:4')
+        assert ROM_BOOTLOADER_LOAD_RE.match('load:0x40078000,len:14944')
+        assert ROM_BOOTLOADER_LOAD_RE.match('entry 0x4007862c')
+        assert not ROM_BOOTLOADER_LOAD_RE.match('abort() was called at PC 0x420061ad on core 0')
+        assert not ROM_BOOTLOADER_LOAD_RE.match('MEPC    : 0x40805414')
+
+        class _RecordingDecoder:
+            def __init__(self):
+                self.pc_address_buffer = b''
+                self.calls = []
+
+            def translate_addresses(self, text):
+                self.calls.append(text)
+                return []
+
+        logger = Logger(
+            elf_files=['/nonexistent/example.elf'],
+            console=self._DummyConsole(),
+            timestamps=False,
+            timestamp_format='',
+            enable_address_decoding=False,
+            toolchain_prefix='riscv32-esp-elf-',
+        )
+        decoder = _RecordingDecoder()
+        logger.pc_address_decoder = decoder
+
+        # ROM bootloader lines: decoder must NOT be consulted.
+        logger.handle_possible_pc_address_in_line(b'load:0x3fff0018,len:4\n')
+        logger.handle_possible_pc_address_in_line(b'load:0x40078000,len:14944\n')
+        logger.handle_possible_pc_address_in_line(b'entry 0x4007862c\n')
+        assert decoder.calls == []
+
+        # A normal PC line: decoder IS consulted.
+        logger.handle_possible_pc_address_in_line(b'abort() was called at PC 0x420061ad on core 0\n')
+        assert len(decoder.calls) == 1
+        assert '0x420061ad' in decoder.calls[0]
+
     def test_timestamps_unaffected_by_monitor_messages(self):
         """Monitor stderr lines must not break timestamp prefixing on serial output."""
         serial_output: List[bytes] = []

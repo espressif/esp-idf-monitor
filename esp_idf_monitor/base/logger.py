@@ -3,6 +3,7 @@
 
 import datetime
 import os
+import re
 from typing import AnyStr  # noqa: F401
 from typing import BinaryIO  # noqa: F401
 from typing import List  # noqa: F401
@@ -19,6 +20,11 @@ from esp_idf_monitor.base.key_config import TOGGLE_OUTPUT_KEY
 from esp_idf_monitor.base.monitor_log import add_common_prefix
 
 key_description = miniterm.key_description
+
+# ROM bootloader prints lines like "load:0x3fff0018,len:4" and "entry 0x4007862c".
+# The addresses on these lines are ROM load/entry addresses, not executable PC
+# addresses, and decoding them to source locations confuses users (see #32).
+ROM_BOOTLOADER_LOAD_RE = re.compile(r'^\s*(?:load:|entry\s+)0x[0-9a-fA-F]+')
 
 
 class Logger:
@@ -181,6 +187,12 @@ class Logger:
 
     def handle_possible_pc_address_in_line(self, line: bytes, insert_new_line: bool = False) -> None:
         if not self.pc_address_decoder:
+            return
+
+        # Skip auto address decoding for ROM bootloader load/entry addresses
+        # (e.g. "load:0x3fff0018,len:4", "entry 0x4007862c"). Decoding these to
+        # source locations confuses users. See https://github.com/espressif/esp-idf-monitor/issues/32
+        if ROM_BOOTLOADER_LOAD_RE.match(line.decode(errors='ignore')):
             return
 
         # Find any executable addresses in the line and translate them to source locations.
