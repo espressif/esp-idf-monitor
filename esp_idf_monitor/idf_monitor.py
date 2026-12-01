@@ -606,6 +606,7 @@ def _run_monitor(
     disable_auto_color: bool,
     open_port_attempts: int,
     save_log: bool,
+    log_file: Optional[str],
     elf_files: Tuple[str, ...],
 ) -> None:
     """Run the monitor with the parsed CLI parameters.
@@ -739,8 +740,8 @@ def _run_monitor(
             ide_flash=ide_flash,
         )
 
-        if save_log:
-            monitor.logger.start_logging()
+        if save_log or log_file:
+            monitor.logger.start_logging(log_file)
 
         if command_stream_mode:
             extras = ['send <text>', 'sleep <seconds>', 'expect [--timeout <seconds>] <regex>', 'exit']

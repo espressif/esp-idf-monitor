@@ -78,11 +78,14 @@ class Logger:
     def toggle_timestamps(self):  # type: () -> None
         self.timestamps = not self.timestamps
 
-    def start_logging(self):  # type: () -> None
+    def start_logging(self, path=None):  # type: (Optional[str]) -> None
         if not self._log_file:
-            name = 'log.{}.{}.txt'.format(
-                os.path.splitext(os.path.basename(self.elf_file))[0], datetime.datetime.now().strftime('%Y%m%d%H%M%S')
-            )
+            if path:
+                name = path
+            else:
+                name = 'log.{}.{}.txt'.format(
+                    os.path.splitext(os.path.basename(self.elf_file))[0], datetime.datetime.now().strftime('%Y%m%d%H%M%S')
+                )
             try:
                 self.log_file = open(name, 'wb+')
                 log.print('')
