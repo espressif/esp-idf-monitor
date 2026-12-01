@@ -84,7 +84,8 @@ class Logger:
                 name = path
             else:
                 name = 'log.{}.{}.txt'.format(
-                    os.path.splitext(os.path.basename(self.elf_file))[0], datetime.datetime.now().strftime('%Y%m%d%H%M%S')
+                    os.path.splitext(os.path.basename(self.elf_file))[0],
+                    datetime.datetime.now().strftime('%Y%m%d%H%M%S'),
                 )
             try:
                 self.log_file = open(name, 'wb+')
