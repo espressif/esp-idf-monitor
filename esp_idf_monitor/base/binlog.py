@@ -477,7 +477,12 @@ class ArgFormatter(string.Formatter):
                 # Literal percent sign, no need to format
                 formatted_str = '%'
             else:
-                formatted_str = self.format(py_format, args[i_arg] if args else None)  # This will call format_field()
+                arg = args[i_arg] if args else None
+                # C's %c accepts an integer character code; convert it to the
+                # corresponding character so Python's 's' format can render it.
+                if match.group('specifier') == 'c' and isinstance(arg, int):
+                    arg = chr(arg)
+                formatted_str = self.format(py_format, arg)  # This will call format_field()
                 i_arg += 1
             result_parts.append(fmt[i_str : match.start()] + formatted_str)
             i_str = match.end()
