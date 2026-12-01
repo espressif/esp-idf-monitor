@@ -175,6 +175,13 @@ def _default_port_help() -> str:
     default=False,
     help='Save log of monitor',
 )
+@click.option(
+    '--log-file',
+    type=str,
+    default=None,
+    help='Save the combined (interleaved) monitor output to the given file. '
+    'Implies --save-log; the file receives both chip/serial and monitor messages in order.',
+)
 @click.argument('elf_files', nargs=-1, type=str)
 @click.pass_context
 def cli(ctx: click.Context, **kwargs: Any) -> None:
