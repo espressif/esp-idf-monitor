@@ -889,6 +889,8 @@ class TestCStyleConversion(TestBaseClass):
             ('|%.5s|', 'Hello_world', '{:>.5s}', '|Hello|'),
             # Character formatting
             ('|%c|', chr(65), '{:s}', '|A|'),
+            ('|%c|', 65, '{:s}', '|A|'),
+            ('|%-5c|', 65, '{:<5s}', '|A    |'),
             # Integer formatting
             ('|%d|', 123, '{:d}', '|123|'),
             ('|%5d|', 42, '{:5d}', '|   42|'),
