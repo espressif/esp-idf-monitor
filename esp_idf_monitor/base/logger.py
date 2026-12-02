@@ -20,6 +20,8 @@ from esp_idf_monitor.base.monitor_log import add_common_prefix
 
 key_description = miniterm.key_description
 
+ROM_LOAD_PREFIX = b'load:0x'
+
 
 class Logger:
     def __init__(
@@ -40,6 +42,7 @@ class Logger:
         self.console = console
         self.timestamps = timestamps
         self.timestamp_format = timestamp_format
+        self._pc_line_prefix = b''
         self.pc_address_decoder = None  # always set; SerialHandler may call handlers when ELF exists but decoding off
         if enable_address_decoding:
             self.pc_address_decoder = PcAddressDecoder(toolchain_prefix, elf_files, rom_elf_file)
@@ -181,6 +184,14 @@ class Logger:
 
     def handle_possible_pc_address_in_line(self, line: bytes, insert_new_line: bool = False) -> None:
         if not self.pc_address_decoder:
+            return
+
+        # ROM load records contain a segment destination, not a program counter.
+        # Keep the prefix when a partial serial line was flushed before its newline.
+        prefix = (self._pc_line_prefix + line[: len(ROM_LOAD_PREFIX)])[: len(ROM_LOAD_PREFIX)]
+        self._pc_line_prefix = prefix if insert_new_line else b''
+        if prefix == ROM_LOAD_PREFIX:
+            self.pc_address_buffer = b''
             return
 
         # Find any executable addresses in the line and translate them to source locations.

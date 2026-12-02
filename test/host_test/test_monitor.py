@@ -1108,6 +1108,23 @@ class TestLogger:
 
         pass
 
+    @pytest.mark.parametrize('split', [0, 2, 5, 10, 15])
+    def test_rom_load_address_is_not_decoded(self, split):
+        load = b'load:0x40080400,len:3860'
+        with patch('esp_idf_monitor.base.logger.PcAddressDecoder') as decoder:
+            logger = Logger([], self._DummyConsole(), False, '', True, '')
+            translate = decoder.return_value.translate_addresses
+            translate.return_value = []
+            if split:
+                logger.handle_possible_pc_address_in_line(load[:split], insert_new_line=True)
+            logger.handle_possible_pc_address_in_line(load[split:])
+            # A partial prefix is harmless, but no part of the address should reach addr2line.
+            assert all(call[0][0] in ('lo', 'load:') for call in translate.call_args_list)
+
+            for line in (b'entry 0x40080400', b'Backtrace: 0x40080400:0x3ffb0000'):
+                logger.handle_possible_pc_address_in_line(line)
+                translate.assert_called_with(line.decode())
+
     def test_disable_address_decoding_no_attribute_error(self):
         """With --disable-address-decoding, Logger must still expose pc_address_decoder=None."""
         logger = Logger(
