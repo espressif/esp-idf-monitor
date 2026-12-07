@@ -271,7 +271,10 @@ class SerialHandler:
                 if self._force_line_print or line_matcher.match(decoded_line):
                     self.print_colored(line)
                     self.compare_elf_sha256(decoded_line)
-                    self.logger.handle_possible_pc_address_in_line(line_strip)
+                    # Not needed for the stack dump: it is decoded by gdb_panic_server when it
+                    # ends, and console output is muted until then.
+                    if self._reading_panic != PANIC_READING_STACK:
+                        self.logger.handle_possible_pc_address_in_line(line_strip)
                     self.monitor_cmd_executor.execute_from_log_line(line)
             check_gdb_stub_and_run(line_strip)
             self._force_line_print = False
@@ -291,7 +294,9 @@ class SerialHandler:
                 (finalize_line and line_matcher.match(self._last_line_part.decode(errors='ignore'))),
             )
         )
-        if self._last_line_part != b'' and force_print_or_matched:
+        # A finalized partial line never reaches the panic buffer, so the stack dump
+        # would be passed to gdb_panic_server with a line missing its first part.
+        if self._last_line_part != b'' and force_print_or_matched and self._reading_panic != PANIC_READING_STACK:
             self._force_line_print = True
             self.print_colored(self._last_line_part)
             self.logger.handle_possible_pc_address_in_line(self._last_line_part, insert_new_line=True)
