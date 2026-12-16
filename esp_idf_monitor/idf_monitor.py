@@ -457,7 +457,11 @@ class Monitor:
             # stdin may contain invalid UTF-8; Python exposes those as
             # surrogateescape code points (e.g. b'\xe3' -> '\udce3'). Encode
             # with the same error handler so the original byte is preserved.
-            self.serial_write(codecs.encode(data, 'utf-8', 'surrogateescape'))
+            try:
+                self.serial_write(codecs.encode(data, 'utf-8', 'surrogateescape'))
+            except UnicodeEncodeError:
+                # e.g. the Windows console delivers an emoji as two UTF-16 surrogates that cannot be encoded
+                log.warn('Unsupported character was not sent to the device')
         elif event_tag == TAG_SERIAL:
             self.serial_handler.handle_serial_input(
                 data,
