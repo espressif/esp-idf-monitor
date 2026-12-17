@@ -51,7 +51,7 @@ from esp_idf_monitor.idf_monitor import Monitor
 
 from .conftest import out_dir
 
-if os.name != 'nt':
+if sys.platform != 'win32':
     import pty
 
 HOST = '127.0.0.1'
@@ -191,7 +191,7 @@ class TestBaseClass:
         """
         cmd = self._monitor_cmd(args, custom_port, no_reset)
         output_file = os.path.join(out_dir, filename_fix(self.test_name))
-        if os.name == 'nt':
+        if sys.platform == 'win32':
             self.master_fd, self.slave_fd = None, None
         else:
             # stdin needs to be connected to some pseudo-tty in docker image even when it is not used at all
@@ -1371,6 +1371,22 @@ class TestTagKeyEncoding:
         # sanity: the previous strict encode path would have raised
         with pytest.raises(UnicodeEncodeError):
             codecs.encode(data)
+
+    def test_unencodable_key_warns_instead_of_crashing(self):
+        """A lone surrogate (half of an emoji from the Windows console) is dropped with a warning."""
+        written = []
+        monitor = object.__new__(Monitor)
+        monitor.cmd_queue = queue.Queue()
+        monitor.event_queue = queue.Queue()
+        monitor.serial_write = written.append  # type: ignore[method-assign]
+        monitor._flush_deadline = None
+        monitor.event_queue.put((TAG_KEY, '\ud83d'))
+
+        with patch('esp_idf_monitor.idf_monitor.log') as mock_log:
+            monitor._main_loop()
+
+        assert written == []
+        mock_log.warn.assert_called_once()
 
 
 class TestCommandReader:
