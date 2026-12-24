@@ -695,6 +695,27 @@ class TestBinaryLogging(TestBaseClass):
         assert remaining == b''
 
 
+@pytest.mark.parametrize(
+    ('configured_delay', 'expected_delay'),
+    [('', 0.5), ('reconnect_delay = 0.5\n', 0.5), ('reconnect_delay = 2\n', 2.0)],
+)
+def test_reconnect_delay_config(tmp_path, monkeypatch, configured_delay, expected_delay):
+    config_file = tmp_path / 'esp-idf-monitor.cfg'
+    config_file.write_text(f'[esp-idf-monitor]\n{configured_delay}', encoding='utf-8')
+    monkeypatch.setenv('ESP_IDF_MONITOR_CFGFILE', str(config_file))
+
+    # The monitor reads the configuration when its constants are imported.
+    result = subprocess.run(
+        [sys.executable, '-c', 'from esp_idf_monitor.base.constants import RECONNECT_DELAY; print(RECONNECT_DELAY)'],
+        capture_output=True,
+        text=True,
+        timeout=15,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert float(result.stdout.strip()) == expected_delay
+
+
 @pytest.mark.skipif(os.name == 'nt', reason='Linux/MacOS only')
 class TestConfig(TestBaseClass):
     def create_config(self, options: Dict[str, str], section='esp-idf-monitor', filename: str = 'config.cfg'):
