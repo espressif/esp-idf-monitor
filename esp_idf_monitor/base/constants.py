@@ -71,7 +71,7 @@ GDB_EXIT_TIMEOUT = 0.3  # time delay between exit and writing GDB_UART_CONTINUE_
 # if no data received during the time, last line is considered finished
 LAST_LINE_FLUSH_DELAY = 0.1
 
-RECONNECT_DELAY = cfg.getint('reconnect_delay', 0.5)  # timeout between reconnect tries
+RECONNECT_DELAY = cfg.getfloat('reconnect_delay', fallback=0.5)  # timeout between reconnect tries
 CHECK_ALIVE_FLAG_TIMEOUT = 0.25  # timeout for checking alive flags (currently used by serial reader)
 
 # closing wait timeout for serial port
